@@ -178,6 +178,74 @@ func (c *Client) Stream(ctx context.Context, path string, body interface{}) (io.
 	return resp.Body, nil
 }
 
+// FileDownload is an opened file body returned by Download. The caller must
+// close Body.
+type FileDownload struct {
+	Body     io.ReadCloser
+	FileName string // original file name reported by the API; may be empty
+	Size     int64  // -1 when the storage did not report a length
+}
+
+// Download calls an API endpoint that answers with a redirect to a file and
+// opens the file body. The redirect is not followed automatically: the API
+// request carries the token, the storage request is sent without it, so the
+// credential never reaches the storage host.
+func (c *Client) Download(ctx context.Context, path string, params url.Values) (*FileDownload, error) {
+	u := c.BaseURL + path
+	if len(params) > 0 {
+		u += "?" + params.Encode()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	c.setAuth(req)
+
+	base := c.HTTPClient
+	if c.StreamHTTPClient != nil {
+		base = c.StreamHTTPClient
+	}
+	noFollow := *base
+	noFollow.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+	resp, err := noFollow.Do(req)
+	if err != nil {
+		return nil, output.ErrNetwork("request failed: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 300 || resp.StatusCode >= 400 {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		var envelope Response
+		if isJSONContentType(resp.Header.Get("Content-Type")) && json.Unmarshal(raw, &envelope) == nil && envelope.Code != 0 && !envelope.OK() {
+			return nil, envelope.Err()
+		}
+		return nil, fmt.Errorf("unexpected download response (HTTP %d): %s", resp.StatusCode, extractErrorDetail(raw))
+	}
+	loc, err := resp.Location()
+	if err != nil {
+		return nil, fmt.Errorf("download redirect without location: %w", err)
+	}
+	name := resp.Header.Get("X-File-Name")
+	if decoded, err := url.PathUnescape(name); err == nil {
+		name = decoded
+	}
+
+	fileReq, err := http.NewRequestWithContext(ctx, http.MethodGet, loc.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	fileResp, err := (&http.Client{}).Do(fileReq)
+	if err != nil {
+		return nil, output.ErrNetwork("download failed: %v", err)
+	}
+	if fileResp.StatusCode != http.StatusOK {
+		fileResp.Body.Close()
+		return nil, output.ErrNetwork("download failed: storage returned HTTP %d", fileResp.StatusCode)
+	}
+	return &FileDownload{Body: fileResp.Body, FileName: name, Size: fileResp.ContentLength}, nil
+}
+
 // do executes the request, attaches auth, and decodes the standard envelope.
 func (c *Client) do(req *http.Request) (*Response, error) {
 	c.setAuth(req)

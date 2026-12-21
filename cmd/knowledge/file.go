@@ -14,6 +14,7 @@ func NewCmdKnowledgeFile(f *cmdutil.Factory) *cobra.Command {
 	}
 
 	cmd.AddCommand(NewCmdKnowledgeFileDelete(f, nil))
+	cmd.AddCommand(NewCmdKnowledgeFileDownload(f, nil))
 
 	return cmd
 }

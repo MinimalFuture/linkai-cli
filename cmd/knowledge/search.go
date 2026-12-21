@@ -37,6 +37,9 @@ type SearchHit struct {
 	RerankScore float64 `json:"rerank_score"`
 	Source      string  `json:"source"`
 	DataType    string  `json:"data_type"`
+	FileID      string  `json:"fileId,omitempty"`
+	FileName    string  `json:"fileName,omitempty"`
+	DownloadURL string  `json:"downloadUrl,omitempty"`
 }
 
 func NewCmdKnowledgeSearch(f *cmdutil.Factory, runF func(*SearchOptions) error) *cobra.Command {
@@ -155,7 +158,11 @@ func printSearchHits(out io.Writer, hits []SearchHit) {
 		if hit.RerankScore > 0 {
 			scoreStr += fmt.Sprintf("  rerank=%.4f", hit.RerankScore)
 		}
-		fmt.Fprintf(out, "[%d] %s  type=%s  source=%s\n", i+1, scoreStr, hit.DataType, hit.Source)
+		source := "source=" + hit.Source
+		if hit.FileName != "" {
+			source = fmt.Sprintf("file=%s (%s)", hit.FileName, hit.Source)
+		}
+		fmt.Fprintf(out, "[%d] %s  type=%s  %s\n", i+1, scoreStr, hit.DataType, source)
 		if hit.DataType == "QA" {
 			fmt.Fprintf(out, "    Q: %s\n", truncateRunes(hit.Question, 200))
 			fmt.Fprintf(out, "    A: %s\n\n", truncateRunes(hit.Answer, 200))
