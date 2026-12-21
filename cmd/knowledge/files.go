@@ -24,8 +24,15 @@ type FilesOptions struct {
 }
 
 type KnowledgeFile struct {
-	FileID   string `json:"fileId"`
-	FileName string `json:"fileName"`
+	FileID       string      `json:"fileId"`
+	FileName     string      `json:"fileName"`
+	DataType     string      `json:"dataType,omitempty"`
+	Status       string      `json:"status,omitempty"`
+	FileSize     interface{} `json:"fileSize,omitempty"`
+	Downloadable bool        `json:"downloadable"`
+	// DownloadURL is a signed link that expires (24h by default); get a fresh
+	// one by listing again instead of storing it.
+	DownloadURL string `json:"downloadUrl,omitempty"`
 }
 
 type KnowledgeFileListResult struct {
@@ -96,17 +103,23 @@ func filesRun(opts *FilesOptions) error {
 		return nil
 	}
 
-	headers := []string{"FILE ID", "FILE NAME"}
+	headers := []string{"FILE ID", "FILE NAME", "TYPE", "DOWNLOADABLE"}
 	rows := make([][]string, 0, len(result.List))
 	for _, f := range result.List {
-		name := string([]rune(f.FileName))
-		if runes := []rune(name); len(runes) > 40 {
-			name = string(runes[:40]) + "..."
+		downloadable := "no"
+		if f.Downloadable {
+			downloadable = "yes"
 		}
-		rows = append(rows, []string{f.FileID, name})
+		rows = append(rows, []string{f.FileID, truncateRunes(f.FileName, 40), f.DataType, downloadable})
 	}
 	output.PrintTable(opts.Factory.IOStreams.Out, headers, rows)
 
+	if result.PageNum < 1 {
+		result.PageNum = opts.Page
+	}
+	if result.PageSize < 1 {
+		result.PageSize = opts.PageSize
+	}
 	start := (result.PageNum-1)*result.PageSize + 1
 	end := start + len(result.List) - 1
 	fmt.Fprintf(opts.Factory.IOStreams.ErrOut, "\nShowing %d-%d of %d\n", start, end, result.Total)
